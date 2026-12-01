@@ -1,21 +1,26 @@
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { fail, ok, toNumber } from '@/lib/api-utils';
+import { getAuthUserId } from '@/lib/request-auth';
 
 export const dynamic = 'force-dynamic';
 
 const createBillSchema = z.object({
   title: z.string().min(1),
-  billerName: z.string().optional(),
+  billerName: z.string().optional().nullable(),
   amount: z.number().positive(),
   dueDate: z.string(),
   categoryId: z.string().optional().nullable(),
-  notes: z.string().optional(),
+  notes: z.string().optional().nullable(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
     const bills = await prisma.bill.findMany({
+      where: { userId },
       include: { category: true },
       orderBy: { dueDate: 'asc' },
     });
@@ -40,22 +45,24 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const parsed = createBillSchema.safeParse(body);
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
+    const parsed = createBillSchema.safeParse(await req.json());
     if (!parsed.success) return fail(parsed.error.message, 400);
 
-    const due = new Date(parsed.data.dueDate);
-    const status = due < new Date() ? 'OVERDUE' : 'DUE';
-
+    const dueDate = new Date(parsed.data.dueDate);
+    const status = dueDate < new Date() ? 'OVERDUE' : 'DUE';
     const bill = await prisma.bill.create({
       data: {
+        userId,
         title: parsed.data.title,
-        billerName: parsed.data.billerName,
+        billerName: parsed.data.billerName ?? null,
         amount: parsed.data.amount,
-        dueDate: due,
-        categoryId: parsed.data.categoryId ?? null,
-        notes: parsed.data.notes,
+        dueDate,
         status,
+        categoryId: parsed.data.categoryId ?? null,
+        notes: parsed.data.notes ?? null,
       },
     });
     return ok({ ...bill, amount: toNumber(bill.amount) }, 201);

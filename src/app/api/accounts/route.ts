@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { fail, ok, toNumber } from '@/lib/api-utils';
+import { getAuthUserId } from '@/lib/request-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,10 +13,13 @@ const createAccountSchema = z.object({
   color: z.string().optional(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
     const rows = await prisma.account.findMany({
-      where: { deletedAt: null },
+      where: { userId, deletedAt: null },
       orderBy: { createdAt: 'asc' },
     });
     return ok(
@@ -35,12 +39,15 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
     const body = await req.json();
     const parsed = createAccountSchema.safeParse(body);
     if (!parsed.success) return fail(parsed.error.message, 400);
 
     const acc = await prisma.account.upsert({
-      where: { name: parsed.data.name },
+      where: { userId_name: { userId, name: parsed.data.name } },
       update: {
         type: parsed.data.type,
         balance: parsed.data.balance,
@@ -48,7 +55,7 @@ export async function POST(req: Request) {
         color: parsed.data.color,
         deletedAt: null,
       },
-      create: parsed.data,
+      create: { ...parsed.data, userId },
     });
     return ok({ ...acc, balance: toNumber(acc.balance) }, 201);
   } catch (err) {

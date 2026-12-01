@@ -1,10 +1,20 @@
 import { prisma } from '@/lib/prisma';
 import { fail, ok } from '@/lib/api-utils';
+import { getAuthUserId } from '@/lib/request-auth';
 
-export async function DELETE(_: Request, { params }: { params: { id: string } }) {
+export const dynamic = 'force-dynamic';
+
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await prisma.bill.delete({ where: { id: params.id } });
-    return ok({ deleted: params.id });
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+    const { id } = await params;
+
+    const existing = await prisma.bill.findFirst({ where: { id, userId } });
+    if (!existing) return fail('Bill not found', 404);
+
+    await prisma.bill.delete({ where: { id } });
+    return ok({ deleted: true });
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Failed to delete bill', 500);
   }

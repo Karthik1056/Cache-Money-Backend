@@ -1,27 +1,19 @@
 import { prisma } from '@/lib/prisma';
 import { fail, ok, toNumber } from '@/lib/api-utils';
-import { verifyAccessToken } from '@/lib/auth';
+import { getAuthUserId } from '@/lib/request-auth';
 
 export const dynamic = 'force-dynamic';
 
-function getUserId(req: Request): string | null {
-  const auth = req.headers.get('authorization') ?? '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-  if (!token) return null;
-  const payload = verifyAccessToken(token);
-  return payload?.sub ?? null;
-}
-
 export async function GET(req: Request) {
   try {
-    const userId = getUserId(req);
+    const userId = getAuthUserId(req);
     if (!userId) return fail('Unauthorized', 401);
 
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const txs = await prisma.transaction.findMany({
-      where: { deletedAt: null, date: { gte: monthStart } },
+      where: { userId, deletedAt: null, date: { gte: monthStart } },
       include: { category: true },
     });
 
@@ -47,11 +39,7 @@ export async function GET(req: Request) {
       .slice(0, 5)
       .map(([name, total]) => ({ name, total }));
 
-    return ok({
-      topMerchants,
-      weekendSpend,
-      weekdaySpend,
-    });
+    return ok({ topMerchants, weekendSpend, weekdaySpend });
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Failed to compute insights', 500);
   }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { fail, ok } from '@/lib/api-utils';
+import { getAuthUserId } from '@/lib/request-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,22 +12,16 @@ const createRuleSchema = z.object({
   priority: z.number().int().default(1),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
     const rows = await prisma.rule.findMany({
-      include: { category: true },
-      orderBy: { priority: 'desc' },
+      where: { userId },
+      orderBy: [{ priority: 'desc' }, { keyword: 'asc' }],
     });
-    return ok(
-      rows.map((r) => ({
-        id: r.id,
-        keyword: r.keyword,
-        categoryId: r.categoryId,
-        categoryName: r.category.name,
-        autoConfirm: r.autoConfirm,
-        priority: r.priority,
-      })),
-    );
+    return ok(rows);
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Failed to fetch rules', 500);
   }
@@ -34,11 +29,15 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const parsed = createRuleSchema.safeParse(body);
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
+    const parsed = createRuleSchema.safeParse(await req.json());
     if (!parsed.success) return fail(parsed.error.message, 400);
 
-    const rule = await prisma.rule.create({ data: parsed.data });
+    const rule = await prisma.rule.create({
+      data: { ...parsed.data, userId },
+    });
     return ok(rule, 201);
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Failed to create rule', 500);

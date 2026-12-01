@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { fail, ok, toNumber } from '@/lib/api-utils';
+import { getAuthUserId } from '@/lib/request-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,16 +12,19 @@ const createTxSchema = z.object({
   fromAccountId: z.string().min(1),
   intent: z.enum(['NEED', 'WANT', 'INVESTMENT']).default('WANT'),
   date: z.string().optional(),
-  notes: z.string().optional(),
+  notes: z.string().optional().nullable(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
     const rows = await prisma.transaction.findMany({
-      where: { deletedAt: null },
+      where: { userId, deletedAt: null },
       include: { category: true, fromAccount: true },
       orderBy: { date: 'desc' },
-      take: 100,
+      take: 200,
     });
     return ok(
       rows.map((t) => ({
@@ -47,26 +51,29 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const parsed = createTxSchema.safeParse(body);
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
+    const parsed = createTxSchema.safeParse(await req.json());
     if (!parsed.success) return fail(parsed.error.message, 400);
 
     const { amount, description, categoryId, fromAccountId, intent, date, notes } = parsed.data;
     const category = categoryId
-      ? await prisma.category.findUnique({ where: { id: categoryId } })
+      ? await prisma.category.findFirst({ where: { id: categoryId, userId } })
       : null;
     const isIncome = Boolean(category?.isIncome);
 
     const created = await prisma.$transaction(async (db) => {
       const tx = await db.transaction.create({
         data: {
+          userId,
           amount,
           description,
-          categoryId: categoryId ?? null,
+          categoryId: category?.id ?? null,
           fromAccountId,
           intent,
           date: date ? new Date(date) : new Date(),
-          notes,
+          notes: notes ?? null,
         },
         include: { category: true, fromAccount: true },
       });

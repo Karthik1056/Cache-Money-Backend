@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { fail, ok, toNumber } from '@/lib/api-utils';
+import { getAuthUserId } from '@/lib/request-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,13 +11,18 @@ const createReminderSchema = z.object({
   cycle: z.enum(['ONE_TIME', 'DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']).default('MONTHLY'),
   nextBilling: z.string(),
   category: z.string().default('Subscription'),
-  notes: z.string().optional(),
+  reminderTime: z.string().default('09:00'),
+  accountId: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
     const rows = await prisma.subscription.findMany({
-      where: { deletedAt: null },
+      where: { userId, deletedAt: null },
       orderBy: { nextBilling: 'asc' },
     });
     return ok(
@@ -27,6 +33,8 @@ export async function GET() {
         amount: toNumber(r.amount),
         cycle: r.cycle,
         nextBilling: r.nextBilling,
+        reminderTime: r.reminderTime,
+        accountId: r.accountId,
         active: r.active,
         notes: r.notes,
       })),
@@ -38,18 +46,23 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const parsed = createReminderSchema.safeParse(body);
+    const userId = getAuthUserId(req);
+    if (!userId) return fail('Unauthorized', 401);
+
+    const parsed = createReminderSchema.safeParse(await req.json());
     if (!parsed.success) return fail(parsed.error.message, 400);
 
     const row = await prisma.subscription.create({
       data: {
+        userId,
         name: parsed.data.name,
         amount: parsed.data.amount,
         cycle: parsed.data.cycle,
         nextBilling: new Date(parsed.data.nextBilling),
         category: parsed.data.category,
-        notes: parsed.data.notes,
+        reminderTime: parsed.data.reminderTime,
+        accountId: parsed.data.accountId ?? null,
+        notes: parsed.data.notes ?? null,
       },
     });
     return ok({ ...row, amount: toNumber(row.amount) }, 201);

@@ -6,6 +6,7 @@ import {
   hashPassword,
   signAccessToken,
 } from '@/lib/auth';
+import { seedUserCategories } from '@/lib/seed-categories';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +45,7 @@ export async function POST(req: Request) {
       where: { friendPhone: phone, ownerUserId: null },
       data: { ownerUserId: user.id },
     });
+    await seedUserCategories(user.id);
 
     const { accessToken, accessExpiresAt } = signAccessToken(
       user.id,
