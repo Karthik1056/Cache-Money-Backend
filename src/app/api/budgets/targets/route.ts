@@ -13,8 +13,14 @@ function getUserId(req: Request): string | null {
   return payload?.sub ?? null;
 }
 
+function currentMonthKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
 const targetsSchema = z.object({
   accountId: z.string().optional().nullable(),
+  month: z.string().optional(),
   salaryTarget: z.number().min(0),
   overallExpenseLimit: z.number().min(0),
 });
@@ -24,22 +30,31 @@ export async function GET(req: Request) {
     const userId = getUserId(req);
     if (!userId) return fail('Unauthorized', 401);
 
-    const [user, accounts] = await Promise.all([
-      prisma.appUser.findUnique({
-        where: { id: userId },
-        select: { salaryTarget: true, overallExpenseLimit: true },
-      }),
-      prisma.account.findMany({
-        where: { deletedAt: null },
-        select: { id: true, salaryTarget: true, overallExpenseLimit: true },
-      }),
-    ]);
-    if (!user) return fail('User not found', 404);
+    const url = new URL(req.url);
+    const month = url.searchParams.get('month') || currentMonthKey();
 
+    const rows = await prisma.monthlyTarget.findMany({
+      where: { userId, month },
+      select: {
+        accountId: true,
+        month: true,
+        salaryTarget: true,
+        expenseLimit: true,
+      },
+    });
+
+    const globalRow = rows.find((r) => r.accountId === 'ALL');
     return ok({
-      salaryTarget: user.salaryTarget,
-      overallExpenseLimit: user.overallExpenseLimit,
-      accounts,
+      month,
+      salaryTarget: globalRow?.salaryTarget ?? 0,
+      overallExpenseLimit: globalRow?.expenseLimit ?? 0,
+      accounts: rows
+        .filter((r) => r.accountId !== 'ALL')
+        .map((r) => ({
+          id: r.accountId,
+          salaryTarget: r.salaryTarget,
+          overallExpenseLimit: r.expenseLimit,
+        })),
     });
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Failed to fetch targets', 500);
@@ -55,28 +70,38 @@ export async function POST(req: Request) {
     const parsed = targetsSchema.safeParse(body);
     if (!parsed.success) return fail('Invalid targets payload', 400);
 
-    if (parsed.data.accountId) {
-      const updated = await prisma.account.update({
-        where: { id: parsed.data.accountId },
-        data: {
-          salaryTarget: parsed.data.salaryTarget,
-          overallExpenseLimit: parsed.data.overallExpenseLimit,
-        },
-        select: { id: true, salaryTarget: true, overallExpenseLimit: true },
-      });
-      return ok(updated);
-    }
+    const accountId = parsed.data.accountId?.trim() || 'ALL';
+    const month = parsed.data.month?.trim() || currentMonthKey();
 
-    const updated = await prisma.appUser.update({
-      where: { id: userId },
-      data: {
-        salaryTarget: parsed.data.salaryTarget,
-        overallExpenseLimit: parsed.data.overallExpenseLimit,
+    const saved = await prisma.monthlyTarget.upsert({
+      where: {
+        userId_accountId_month: { userId, accountId, month },
       },
-      select: { salaryTarget: true, overallExpenseLimit: true },
+      update: {
+        salaryTarget: parsed.data.salaryTarget,
+        expenseLimit: parsed.data.overallExpenseLimit,
+      },
+      create: {
+        userId,
+        accountId,
+        month,
+        salaryTarget: parsed.data.salaryTarget,
+        expenseLimit: parsed.data.overallExpenseLimit,
+      },
+      select: {
+        accountId: true,
+        month: true,
+        salaryTarget: true,
+        expenseLimit: true,
+      },
     });
 
-    return ok(updated);
+    return ok({
+      id: saved.accountId,
+      month: saved.month,
+      salaryTarget: saved.salaryTarget,
+      overallExpenseLimit: saved.expenseLimit,
+    });
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Failed to update targets', 500);
   }

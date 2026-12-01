@@ -301,9 +301,25 @@ model AppUser {
   updatedAt    DateTime       @updatedAt
 
   sessions       RefreshToken[]
-  createdSplits  KhataGroup[]   @relation("CreatedSplits")
-  khataEntries   KhataEntry[]   @relation("OwnedEntries")
+  createdSplits  KhataGroup[]    @relation("CreatedSplits")
+  khataEntries   KhataEntry[]    @relation("OwnedEntries")
   debtEmis       DebtEmi[]
+  monthlyTargets MonthlyTarget[]
+}
+
+model MonthlyTarget {
+  id           String   @id @default(cuid())
+  userId       String
+  user         AppUser  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId    String   @default("ALL")
+  month        String
+  salaryTarget Float    @default(0)
+  expenseLimit Float    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, accountId, month])
+  @@index([userId, month])
 }
 
 model DebtEmi {
