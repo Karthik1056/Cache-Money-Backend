@@ -39,6 +39,12 @@ export async function POST(req: Request) {
       },
     });
 
+    // Backfill any KhataEntries where friendPhone matches this new user's phone.
+    await prisma.khataEntry.updateMany({
+      where: { friendPhone: phone, ownerUserId: null },
+      data: { ownerUserId: user.id },
+    });
+
     const { accessToken, accessExpiresAt } = signAccessToken(
       user.id,
       user.phone,

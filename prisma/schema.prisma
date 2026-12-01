@@ -70,9 +70,11 @@ model Account {
   type             AccountType       @default(ASSET)
   currency         String            @default("USD")
   balance          Decimal           @default(0.0) @db.Decimal(12, 2) // Exact monetary precision
-  color            String?           // Hex badge color
-  logoUrl          String?           // Bank logo URL
-  deletedAt        DateTime?         // Soft-delete timestamp
+  color               String?           // Hex badge color
+  logoUrl             String?           // Bank logo URL
+  salaryTarget        Float             @default(0)
+  overallExpenseLimit Float             @default(0)
+  deletedAt           DateTime?         // Soft-delete timestamp
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -291,12 +293,70 @@ model AppUser {
   phone        String         @unique
   name         String
   passwordHash String
-  pin          String         @default("1234")
-  avatarUrl    String?
-  createdAt    DateTime       @default(now())
+  pin                 String         @default("1234")
+  avatarUrl           String?
+  salaryTarget        Float          @default(0)
+  overallExpenseLimit Float          @default(0)
+  createdAt           DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
-  sessions     RefreshToken[]
+  sessions       RefreshToken[]
+  createdSplits  KhataGroup[]   @relation("CreatedSplits")
+  khataEntries   KhataEntry[]   @relation("OwnedEntries")
+  debtEmis       DebtEmi[]
+}
+
+model DebtEmi {
+  id            String   @id @default(cuid())
+  userId        String
+  user          AppUser  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  principal     Float
+  remaining     Float
+  interestRate  Float    @default(0)
+  emiAmount     Float
+  nextDueDate   DateTime
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// 15. KHATA BOOK — SHARED SPLIT LEDGER
+model KhataGroup {
+  id          String       @id @default(cuid())
+  title       String
+  totalAmount Decimal      @db.Decimal(12, 2)
+  createdById String
+  createdBy   AppUser      @relation("CreatedSplits", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  entries     KhataEntry[]
+
+  @@index([createdById])
+}
+
+model KhataEntry {
+  id           String      @id @default(cuid())
+  groupId      String
+  group        KhataGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  ownerUserId  String?                          // set when friend has an app account
+  owner        AppUser?    @relation("OwnedEntries", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  friendName   String                           // display name, always present
+  friendPhone  String?                          // used to link to AppUser on signup
+  amount       Decimal     @db.Decimal(12, 2)
+  type         String      // "toCollect" | "toPay"
+  settled      Boolean     @default(false)
+  settledAt    DateTime?
+  notes        String?
+  dueDate      DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([groupId])
+  @@index([ownerUserId])
+  @@index([friendPhone])
 }
 
 model RefreshToken {
