@@ -39,7 +39,17 @@ export async function POST(req: Request) {
     const parsed = createAccountSchema.safeParse(body);
     if (!parsed.success) return fail(parsed.error.message, 400);
 
-    const acc = await prisma.account.create({ data: parsed.data });
+    const acc = await prisma.account.upsert({
+      where: { name: parsed.data.name },
+      update: {
+        type: parsed.data.type,
+        balance: parsed.data.balance,
+        currency: parsed.data.currency,
+        color: parsed.data.color,
+        deletedAt: null,
+      },
+      create: parsed.data,
+    });
     return ok({ ...acc, balance: toNumber(acc.balance) }, 201);
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Failed to create account', 500);
